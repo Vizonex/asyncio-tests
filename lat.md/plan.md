@@ -31,7 +31,9 @@ The first consumer is uvloop, which today maintains its own duplicate of many of
 
 A helper inside CPython was considered and dropped. Nothing in CPython would call it, and it could only exist from 3.16 on, while loop implementations support much older versions.
 
-CPython's part is limited to making its shared tests loop-independent: every test class should let the loop be overridden, and shared tests should stop touching private attributes of the stock loops. That work is tracked separately by the owner and is not a prerequisite for anything here. Older Python versions will never receive those cleanups, which is exactly the gap this package fills.
+CPython's part has two halves. One makes its shared tests loop-independent: every test class should let the loop be overridden, and shared tests should stop touching private attributes of the stock loops. The other adds loop-independent tests where CPython only tests its stock implementation, see [[plan#Background#What the shared tests leave out]].
+
+Both are tracked separately by the owner, and neither is a prerequisite for a step here. The second one bounds what the package can cover. Older Python versions will never receive either; overrides and backports are how this package fills that gap.
 
 ## Background
 
@@ -59,6 +61,8 @@ The mixin names are old and stable: they were introduced between 2013 and 2018, 
 
 Group B tests asyncio's high-level library on top of a loop and is mostly based on `IsolatedAsyncioTestCase`: `test_locks`, `test_queues`, `test_timeouts`, `test_taskgroups`, `test_waitfor`, `test_staggered`, `test_threads`, `test_futures2`, and parts of `test_server.py`. On `main`, subclassing with a custom `loop_factory` was tried and works for `TimeoutTests` (40 tests), `BaseTestTaskGroup` (68), `LockTests` (13) and `AsyncioWaitForTest` (17). Two shapes need care: `TimeoutTests` is a concrete class with no mixin, and `TestEagerTaskTaskGroup.loop_factory` hard-codes `asyncio.EventLoop()`. `test_streams.StreamTests` (81 tests) hard-codes `asyncio.new_event_loop()` in `setUp`.
 
+`test_eager_task_factory` belongs to group B as well. `EagerTaskFactoryLoopTests` (13 tests on 3.15.3) hard-codes `asyncio.new_event_loop()` in `setUp` and uses no private loop attribute; its concrete classes swap asyncio's task functions for the C or the Python ones. It was not tried with a custom loop.
+
 Never in scope: tests of the stock loops' internals, built on mocks or on the virtual-time `TestLoop`. That covers `test_selector_events`, `test_proactor_events`, `test_base_events`, `test_tasks`, `test_runners`, and the transport parts of `test_unix_events`.
 
 ### Known coupling to the stock loops
@@ -73,6 +77,24 @@ Places where shared tests assume a stock loop. The list comes from a regex scan 
 - **Others.** Three tests in `test_ssl.py`, one in `test_sslproto.py`, `test_start_server_1` in `test_server.py`, `test_gh140947` in `test_server_context.py`, and seven in `test_streams.py`.
 
 `test/test_asyncio/__init__.py` raises `unittest.SkipTest` at import time on platforms without working sockets, so importing anything from the package can raise it.
+
+### What the shared tests leave out
+
+The core of the loop contract has almost no loop-independent tests in CPython, so the package has nothing to register for it. Checked on 3.15.3 and on `main` at `4aede8a2cb1`.
+
+[Issue 3](https://github.com/fantix-org/asyncio-tests/issues/3) reported the gap from compio-py, a loop written from scratch that uses this package: of about 70 tests of its own for the core loop, the `events` group could replace about 6. The issue lists the behaviour without a test: ordering and cancellation of handles and timers, the `run_forever()` life cycle, `contextvars` propagation, the exception handler, the task factory and `time()`. Neither the count nor the list was checked here item by item.
+
+What was checked, by scanning the source without running anything:
+
+- **`EventLoopTestsMixin`.** About 15 of its 73 tests are about scheduling or loop state and not about I/O, judging by their names. Of those, 8 are about `call_soon_threadsafe()` and `run_in_executor()`.
+- **`test_base_events.BaseEventLoopTests`.** Its `setUp` creates a `BaseEventLoop()` with a mocked selector, and 37 of its 45 tests use private attributes or mocks, 46 of 54 on `main`. On 3.15.3 the remaining 8 are mostly argument checks.
+- **`HandleTests` and `TimerTests` in `test_events.py`.** They build `asyncio.Handle` and `asyncio.TimerHandle` on a mock loop, so they test asyncio's own classes and not the handles a loop returns.
+
+These are tests of the stock implementation, which [[plan#Background#Test groups]] puts out of scope, and subclassing cannot reuse them. Closing the gap takes new tests in CPython that get their loop from a seam and drive it through public API.
+
+Such a test makes its behaviour part of every loop's contract, which a test of the stock implementation never did. Whether each behaviour is documented contract is for the asyncio maintainers, see [[plan#Design#What the package does not do]].
+
+Once merged, the tests exist on `main` only and reach released versions through [[plan#Design#Backports]].
 
 ### What Python 3.16 changes
 
@@ -152,7 +174,7 @@ Still to come: the stock-loop stand-in must pass every group on every supported 
 Boundaries that keep the project small and keep CPython authoritative.
 
 - It does not vendor CPython's test suite. Most tests come from the interpreter, so an interpreter without the `test` package cannot use the adapter. How far backports may grow toward a full copy is an open decision.
-- It does not contain tests of its own invention for loop behaviour. A new behavioural test goes to CPython first.
+- It does not contain tests of its own invention for loop behaviour. A new behavioural test goes to CPython first, also where CPython has no test at all, see [[plan#Background#What the shared tests leave out]].
 - It does not depend on, import, or special-case any loop implementation.
 - It does not judge behaviour differences. Whether a difference is a loop bug, an asyncio bug, or undocumented behaviour is settled with the CPython asyncio maintainers and the documentation, outside this package.
 
@@ -272,6 +294,8 @@ Use the package from uvloop and feed what it shows back into the package. The uv
 
 uvloop gets one test module calling the entry point and its own list of expected failures. Differences are sorted into four kinds: test coupled to stock internals (belongs in this package's lists, and in a CPython cleanup), asyncio bug, uvloop bug, undocumented behaviour. Building uvloop needs an interpreter that both ships the `test` package and can compile it; if that is not available locally, do this through uvloop's CI.
 
+Tests of uvloop's own that no group replaces are a separate result. Where they test documented behaviour they are candidates for CPython, not for this package. compio-py integrated the package before this step and found [[plan#Background#What the shared tests leave out]] that way.
+
 Done when:
 
 - uvloop runs every group on at least the newest supported Python with an explicit list of expected failures and skips.
@@ -282,6 +306,8 @@ Done when:
 Add the machinery for carrying newer tests on older interpreters, with one real test as proof. Blocked on the two backport decisions.
 
 Implement the rules in [[plan#Design#Backports]]. A candidate for the first backport is `ReaderWriterTestsMixin`, which exists only on `main`; check its applicability to older versions before choosing it.
+
+The core loop tests of [[plan#Background#What the shared tests leave out]] are the other candidate once CPython has them, and the one consumers miss most. Like the 12 tests that 3.16 adds to registered groups, they may land in a class that older interpreters already have, so the mechanism has to work per test and not only per class.
 
 Done when:
 
@@ -294,7 +320,7 @@ Done when:
 
 Add the high-level library tests as groups, file by file.
 
-Most are `IsolatedAsyncioTestCase` subclasses that only need `loop_factory` set, on versions that have it. Handle `TimeoutTests` being a concrete class, the eager task group variant, and `StreamTests` hard-coding its loop. Each file is its own small change.
+Most are `IsolatedAsyncioTestCase` subclasses that only need `loop_factory` set, on versions that have it. Handle `TimeoutTests` being a concrete class, the eager task group variant, and `StreamTests` and `EagerTaskFactoryLoopTests` hard-coding their loop. Each file is its own small change.
 
 Done when:
 
@@ -304,7 +330,7 @@ Done when:
 
 Prepare the first release. Publishing is the owner's action.
 
-Write the user documentation: how to integrate a loop, the group names, how to maintain expected-failure lists across Python versions, and which interpreters work.
+Write the user documentation: how to integrate a loop, the group names, how to maintain expected-failure lists across Python versions, which interpreters work, and which loop behaviour no group tests.
 
 Done when:
 
