@@ -37,8 +37,9 @@ globals().update(make_test_cases(
 ```
 
 The tests come in groups, and each group becomes one class named after it,
-such as `MySockTests`. The groups so far are `events`, `sock`, `sendfile`,
-`buffered_proto`, `start_server` and `locks`.
+such as `MySockTests`. The groups so far are `events`, `subprocess_protocol`,
+`sock`, `sendfile`, `buffered_proto`, `start_server`, `start_tls`, `ssl`,
+`server_context`, `server_context_ssl`, `subprocess` and `locks`.
 
 asyncio allows a loop to leave some methods unimplemented, as its own
 proactor loop on Windows does with `add_reader()` and `add_writer()`. Name
@@ -55,7 +56,8 @@ between Python versions.
 
 Early development, tried on Python 3.15 only. Still planned:
 
-- More groups, and support for older Python versions.
+- Groups for asyncio's high-level library, such as queues, timeouts, task
+  groups and streams, and support for older Python versions.
 - Skipping, by default, the tests that can only pass on the stock loops
   because they reach into their internals.
 - **Backports.** Copies of tests that were added to newer CPython versions,
