@@ -55,15 +55,42 @@ Event loop policies were removed in 3.16, so a loop factory is the only way to p
 
 The loop-independent tests fall into groups, each backed by one mixin class. The group names are this package's own stable identifiers.
 
-Group A drives a real loop through public API with real sockets, pipes and subprocesses. [[adapter#Groups]] has the registered groups, the classes behind them and the test counts. One group is left out: `reader_writer`, see [[plan#Background#What Python 3.16 changes]].
+Group A drives a real loop through public API with real sockets, pipes and subprocesses. [[adapter#Groups]] has the registered groups, the classes behind them and the test counts. One group is left out: `reader_writer`, see [[plan#Background#What Python 3.16 changes]]. Only the mixins are registered; tests of the same kind that CPython keeps elsewhere are listed in [[plan#Background#Tests outside the shared classes]].
 
 The mixin names are old and stable: they were introduced between 2013 and 2018, and only one was ever renamed (`SendfileBase` to `SendfileTestsBase`, in the year it was introduced).
 
-Group B tests asyncio's high-level library on top of a loop and is mostly based on `IsolatedAsyncioTestCase`: `test_locks`, `test_queues`, `test_timeouts`, `test_taskgroups`, `test_waitfor`, `test_staggered`, `test_threads`, `test_futures2`, and parts of `test_server.py`. On `main`, subclassing with a custom `loop_factory` was tried and works for `TimeoutTests` (40 tests), `BaseTestTaskGroup` (68), `LockTests` (13) and `AsyncioWaitForTest` (17). Two shapes need care: `TimeoutTests` is a concrete class with no mixin, and `TestEagerTaskTaskGroup.loop_factory` hard-codes `asyncio.EventLoop()`. `test_streams.StreamTests` (81 tests) hard-codes `asyncio.new_event_loop()` in `setUp`.
+Group B tests asyncio's high-level library on top of a loop and is mostly based on `IsolatedAsyncioTestCase`: `test_locks`, `test_queues`, `test_timeouts`, `test_taskgroups`, `test_waitfor`, `test_staggered`, `test_threads`, `test_futures2`, `test_graph`, and `TestServer2` and `UnixServerCleanupTests` in `test_server.py`. On `main`, subclassing with a custom `loop_factory` was tried and works for `TimeoutTests` (40 tests), `BaseTestTaskGroup` (68), `LockTests` (13) and `AsyncioWaitForTest` (17). Two shapes need care: `TimeoutTests` is a concrete class with no mixin, and `TestEagerTaskTaskGroup.loop_factory` hard-codes `asyncio.EventLoop()`. `test_streams.StreamTests` (81 tests) hard-codes `asyncio.new_event_loop()` in `setUp`.
+
+On 3.15.3 the counts are 35, 65, 12, 16 and 77, and `test_graph.CallStackTestBase` has 22. With `loop_factory` alone, 274 tests of group B outside `LockTests` ran on a stand-in loop and passed, see [[plan#Background#Tests outside the shared classes]] for the method. One of them, `ConditionTests.test_ambiguous_loops`, also creates a second loop with `asyncio.new_event_loop()`.
 
 `test_eager_task_factory` belongs to group B as well. `EagerTaskFactoryLoopTests` (13 tests on 3.15.3) hard-codes `asyncio.new_event_loop()` in `setUp` and uses no private loop attribute; its concrete classes swap asyncio's task functions for the C or the Python ones. It was not tried with a custom loop.
 
-Never in scope: tests of the stock loops' internals, built on mocks or on the virtual-time `TestLoop`. That covers `test_selector_events`, `test_proactor_events`, `test_base_events`, `test_tasks`, `test_runners`, and the transport parts of `test_unix_events`.
+More of group B hard-codes its loop the way `StreamTests` does, 21 tests on 3.15.3: `BaseTaskCountingTests` (3) in `test_eager_task_factory`; `RunCoroutineThreadsafeTests` (6), `SleepTests` (1), `BaseCurrentLoopTests` (3) and `CTask_Future_Tests` (1) in `test_tasks`; `TestFreeThreading` (6 of its 7, through `asyncio.run()` and `asyncio.Runner()`); and the one test of `test_context`.
+
+Never in scope: tests of the stock loops' internals, built on mocks or on the virtual-time `TestLoop`. That covers `test_selector_events`, `test_proactor_events`, `test_base_events`, `test_tasks`, `test_runners`, and the transport parts of `test_unix_events`. The files are ruled out only roughly: some of their classes and single tests fit group A or B, see the group B classes of `test_tasks` above and [[plan#Background#Tests outside the shared classes]].
+
+### Tests outside the shared classes
+
+Some tests fit group A or B but sit in a concrete class of the stock loops, or in a file ruled out as a whole. An audit on Python 3.15.3 on macOS on 2026-12-29 found them; none is registered and no CPython mixin holds them.
+
+The audit ran every test of `test.test_asyncio` with a trivial subclass of `asyncio.EventLoop` supplied through the three seams and through the loop policy, and recorded the type of every loop a test created. A test counts as a candidate when it created only supplied loops and passed. That shows where its loop comes from, not that a loop written from scratch can pass it. The Windows-only modules were not run.
+
+Of 1431 distinct test functions, 224 are registered; they make 230 tests because two groups share six. The candidates beyond group B:
+
+| Tests | Count | Where the loop comes from |
+|---|---|---|
+| `test_start_unix_server_1` in `test_server.SelectorStartServerTests` | 1 | `new_loop()`, but the test is defined in the concrete class |
+| `test_unix_events.TestFunctional` | 2 | `asyncio.new_event_loop()` in `setUp` |
+| `test_events.TestServer` | 1 | `asyncio.new_event_loop()` in the test |
+| `test_base_events.RunningLoopTests` | 1 | `asyncio.new_event_loop()` in the test, twice |
+| `test_events.UnixPipeObjectSupportTests` | 10 | `asyncio.SelectorEventLoop()` in `setUp` |
+| `test_unix_events.SelectorEventLoopUnixSocketTests` | 17 | `asyncio.SelectorEventLoop()` in `setUp` |
+| `test_base_events.BaseEventLoopWithSelectorTests` | 29 of 56 | `asyncio.SelectorEventLoop()` in `setUp` |
+| `test_tasks.BaseTaskTests` | 38 of 137 | `asyncio.new_event_loop()` in the test, next to the virtual-time `TestLoop` that `setUp` creates |
+
+All but the last row are group A. The three classes that name `asyncio.SelectorEventLoop` passed on the stand-in with that name replaced while `setUp` ran. The split of `BaseEventLoopWithSelectorTests` comes from a scan of the syntax tree for private attributes and `mock`, so confirm each test by reading it.
+
+Three rows are part of a class: the two with "of", and `test_start_unix_server_1`, whose class inherits the test of `start_server`. A group is one whole class, see [[adapter#Groups]] and [[plan#Open decisions]].
 
 ### Known coupling to the stock loops
 
@@ -187,6 +214,7 @@ Questions only the owner can answer, each with the step it blocks and a recommen
 | Supported Python versions | [[plan#Steps#Step 4: Walk back through Python versions]] | uvloop declares `>=3.9`. Recommendation: start with the newest release and `main`, then add one older version per pass. The answer also becomes `requires-python`, which [[pyproject.toml]] leaves out until then. |
 | How the data varies between Python versions | [[plan#Steps#Step 4: Walk back through Python versions]], and support for 3.16 | Groups, overrides and capability entries all need it. Step 3 gave each group a first Python version and made the self-tests check the version; the owner had that removed on 2026-12-29 as premature. |
 | Backport scope | [[plan#Steps#Step 8: Backport mechanism]] | Missing tests only, or also replacing coupled tests on old versions. Recommendation: missing tests only at first. |
+| Whether a group may hold part of a class | Part of [[plan#Steps#Step 9b: Tests outside the shared classes]] | Needed for 68 tests in three classes, see [[plan#Background#Tests outside the shared classes]]. A list of test names inside a class of the stock loop goes stale without notice. Recommendation: no; register whole classes and get the rest moved into shared classes in CPython. |
 | How far backports may go toward vendoring | [[plan#Steps#Step 8: Backport mechanism]] | Decides whether interpreters without the `test` package can ever be supported. |
 
 ## Steps
@@ -237,7 +265,7 @@ What turned out differently:
 
 Register all group A groups for the newest released Python and get a stand-in stock loop to pass them all. Done on 2026-12-29 on Python 3.15.3; the result is described in [[adapter#Groups]] and [[adapter#Overrides]].
 
-Twelve groups are registered, with 230 tests on 3.15.3. The stock-loop stand-in passes them on Linux, macOS and Windows. It also passes the same twelve groups, 242 tests, on CPython `main` on macOS.
+Twelve groups are registered, with 230 tests on 3.15.3. "All group A groups" means the mixins: group A tests outside them were found later and belong to [[plan#Steps#Step 9b: Tests outside the shared classes]]. The stock-loop stand-in passes them on Linux, macOS and Windows. It also passes the same twelve groups, 242 tests, on CPython `main` on macOS.
 
 What turned out differently:
 
@@ -322,9 +350,24 @@ Add the high-level library tests as groups, file by file.
 
 Most are `IsolatedAsyncioTestCase` subclasses that only need `loop_factory` set, on versions that have it. Handle `TimeoutTests` being a concrete class, the eager task group variant, and `StreamTests` and `EagerTaskFactoryLoopTests` hard-coding their loop. Each file is its own small change.
 
+[[plan#Background#Test groups]] names the classes, including those found by the audit of 2026-12-29: `test_graph`, and the ones in `test_tasks`, `test_free_threading`, `test_context` and `test_eager_task_factory` that hard-code their loop. `ConditionTests.test_ambiguous_loops` needs its second loop to come from the factory as well.
+
 Done when:
 
 - Each added group passes with the stock-loop stand-in on every version that registers it.
+
+### Step 9b: Tests outside the shared classes
+
+Register the group A tests that CPython keeps outside its mixins, starting with the classes that can be taken whole.
+
+The list is [[plan#Background#Tests outside the shared classes]]. It comes from a run on a stock-loop stand-in and a syntax scan, so read each class before registering it. The five whole classes, 31 tests, hard-code their loop and need an override like [[adapter#Overrides#A hard-coded loop in setUp]], or one that redirects `asyncio.new_event_loop()`.
+
+The classes of which only part qualifies wait for the open decision. Every entry is also a candidate for the CPython side of [[plan#Goal#Why this lives outside CPython]]: once a test sits in a shared class with a seam, newer versions need no override for it.
+
+Done when:
+
+- Each whole class is a group that passes with the stock-loop stand-in, or the plan records why it was left out.
+- The partial classes are registered or dropped as the open decision says.
 
 ### Step 10: Release
 
