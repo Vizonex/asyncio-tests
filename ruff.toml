@@ -1,0 +1,49 @@
+# Copied from https://docs.astral.sh/ruff/configuration and modified.
+# Exclude a variety of commonly ignored directories.
+exclude = [
+    ".bzr",
+    ".direnv",
+    ".eggs",
+    ".git",
+    ".git-rewrite",
+    ".hg",
+    ".ipynb_checkpoints",
+    ".mypy_cache",
+    ".nox",
+    ".pants.d",
+    ".pyenv",
+    ".pytest_cache",
+    ".pytype",
+    ".ruff_cache",
+    ".svn",
+    ".tox",
+    ".venv",
+    ".vscode",
+    "__pypackages__",
+    "_build",
+    "buck-out",
+    "build",
+    "dist",
+    "node_modules",
+    "site-packages",
+    "venv",
+    "_backports" # src/asyncio_tests/_backports are CPython copies, exclude them.
+]
+
+# Same as Black.
+line-length = 88
+indent-width = 4
+
+# Assume Python 3.11
+target-version = "py311"
+
+[lint]
+# These are some pretty come changes to make
+select = [
+    "E",
+    "W", # Pycodestyle (E, W)
+    "I", # isort
+    "F", # flake8
+    "RUF", # Ruff-specific diagnostics
+    "UP" # Upgrades
+]
