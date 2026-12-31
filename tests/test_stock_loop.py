@@ -51,7 +51,7 @@ NATIVE_FROM = {
 }
 
 
-# @lat: [[self-tests#Real groups#The stock loops are checked for leftover file descriptors]]
+# @lat: [[self-tests#Real groups#The stock loops are checked for leftover file descriptors]]  # noqa: E501
 def no_fd_registrations(loop):
     """What CPython's own test classes check on the stock loops."""
     if sys.platform == "win32":

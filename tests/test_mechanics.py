@@ -20,8 +20,10 @@ SYNTHETIC_CLASSES = {
 # 'feature' is needed by the failing test of every group, and by a test that
 # does not exist on this "version".
 SYNTHETIC_CAPABILITIES = {
-    "feature": tuple(f"{group}.test_fail" for group in SYNTHETIC_CLASSES)
-    + ("new_loop.test_gone",),
+    "feature": (
+        *tuple(f"{group}.test_fail" for group in SYNTHETIC_CLASSES),
+        "new_loop.test_gone",
+    ),
     "other_feature": (),
     # Needed by every test of one group.
     "group_feature": ("loop_factory",),
