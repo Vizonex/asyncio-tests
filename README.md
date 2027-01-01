@@ -22,18 +22,20 @@ from asyncio_tests import make_test_cases
 
 from my_package import MyLoop
 
-globals().update(make_test_cases(
-    MyLoop,
-    prefix='My',
-    # Optional capabilities the loop does not have.
-    unsupported=['add_reader'],
-    # Tests the loop is known not to pass yet, as 'group.test_name'.
-    expected_failures=['sock.test_sock_accept'],
-    # Tests that hang, which cannot be expected failures.
-    skip_tests=['events.test_create_server'],
-    # Whole groups to leave out.
-    skip_groups=['sendfile'],
-))
+globals().update(
+    make_test_cases(
+        MyLoop,
+        prefix="My",
+        # Optional capabilities the loop does not have.
+        unsupported=["add_reader"],
+        # Tests the loop is known not to pass yet, as 'group.test_name'.
+        expected_failures=["sock.test_sock_accept"],
+        # Tests that hang, which cannot be expected failures.
+        skip_tests=["events.test_create_server"],
+        # Whole groups to leave out.
+        skip_groups=["sendfile"],
+    )
+)
 ```
 
 The tests come in groups, and each group becomes one class named after it,
@@ -57,8 +59,8 @@ function of your own:
 def no_fd_registrations(loop):
     assert not loop.watched_fds()  # whatever your loop offers
 
-globals().update(make_test_cases(
-    MyLoop, no_fd_registrations=no_fd_registrations))
+
+globals().update(make_test_cases(MyLoop, no_fd_registrations=no_fd_registrations))
 ```
 
 A test listed in `expected_failures` that starts passing is reported as an
