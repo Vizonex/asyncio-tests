@@ -1,9 +1,11 @@
 """The entry point: build test cases for a loop factory."""
 
 import asyncio
+import collections.abc as cabc
 import functools
 import inspect
 import sys
+import typing
 import unittest
 import warnings
 
@@ -60,15 +62,17 @@ def _caller_module():
 
 # @lat: [[adapter#Entry point]]
 def make_test_cases(
-    loop_factory,
+    loop_factory: type[asyncio.AbstractEventLoop]
+    | cabc.Callable[[], asyncio.AbstractEventLoop],
     *,
-    prefix="",
-    skip_groups=(),
-    unsupported=(),
-    expected_failures=(),
-    skip_tests=(),
-    no_fd_registrations=None,
-):
+    prefix: str = "",
+    skip_groups: cabc.Iterable[str] | cabc.Sequence[str] = (),
+    unsupported: cabc.Iterable[str] | cabc.Sequence[str] = (),
+    expected_failures: cabc.Iterable[str] | cabc.Sequence[str] = (),
+    skip_tests: cabc.Iterable[str] | cabc.Sequence[str] = (),
+    no_fd_registrations: cabc.Callable[[asyncio.AbstractEventLoop], typing.Any]
+    | None = None,
+) -> dict[str, type[unittest.TestCase]]:
     """Return ``{class_name: TestCase subclass}`` for *loop_factory*.
 
     The classes run the loop-independent asyncio tests that ship with the
